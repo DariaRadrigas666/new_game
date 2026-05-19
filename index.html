@@ -1,0 +1,772 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dodge Game</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: #0f1117;
+      font-family: "Courier New", Courier, monospace;
+      color: #e8e8e8;
+    }
+
+    h1 {
+      font-size: 28px;
+      letter-spacing: 4px;
+      margin-bottom: 12px;
+      text-transform: uppercase;
+      color: #7dd3fc;
+      text-shadow: 2px 2px 0 #1e3a5f;
+    }
+
+    .hint {
+      font-size: 13px;
+      color: #94a3b8;
+      margin-bottom: 16px;
+    }
+
+    /* Игровой экран 420×640 — мини-аркада */
+    #game-screen {
+      position: relative;
+      width: 420px;
+      height: 640px;
+      border: 6px solid #334155;
+      border-radius: 4px;
+      box-shadow: 0 0 0 4px #1e293b, 0 20px 50px rgba(0, 0, 0, 0.6);
+      overflow: hidden;
+      background: #1a1a22;
+    }
+
+    /* Панель: время и очки */
+    #score-panel {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 20;
+      padding: 10px 14px;
+      background: rgba(15, 17, 23, 0.9);
+      border-bottom: 3px solid #475569;
+      display: flex;
+      justify-content: space-between;
+      font-size: 14px;
+      font-weight: bold;
+    }
+
+    #score-panel span {
+      color: #fbbf24;
+    }
+
+    /* Шоссе */
+    #road {
+      position: absolute;
+      top: 48px;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: #2d2d35;
+    }
+
+    /* Полосатые обочины */
+    #road::before,
+    #road::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 14px;
+      z-index: 2;
+      background: repeating-linear-gradient(
+        180deg,
+        #6b7280 0px,
+        #6b7280 12px,
+        #4b5563 12px,
+        #4b5563 24px
+      );
+      background-position: 0 var(--shoulder-scroll, 0px);
+    }
+
+    #road::before { left: 0; }
+    #road::after { right: 0; }
+
+    /* Три полосы */
+    .lane {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      background: #252530;
+    }
+
+    .lane-1 { left: 14px; width: 124px; }
+    .lane-2 { left: 138px; width: 124px; }
+    .lane-3 { left: 262px; width: 124px; }
+
+    /* Жёлтая пунктирная разметка */
+    .lane-mark {
+      position: absolute;
+      top: -40px;
+      width: 6px;
+      height: calc(100% + 80px);
+      z-index: 3;
+      background: repeating-linear-gradient(
+        180deg,
+        #facc15 0px,
+        #facc15 18px,
+        transparent 18px,
+        transparent 36px
+      );
+    }
+
+    .lane-mark-1 { left: 132px; }
+    .lane-mark-2 { left: 256px; }
+
+    /* Машина из пикселей 4×4 */
+    .car {
+      position: absolute;
+      width: 52px;
+      height: 56px;
+      z-index: 10;
+      transform-origin: center center;
+      will-change: transform;
+    }
+
+    .car .pixel {
+      position: absolute;
+      width: 4px;
+      height: 4px;
+    }
+
+    .car.player .body   { background: #dc2626; }
+    .car.player .dark   { background: #991b1b; }
+    .car.player .bumper { background: #b91c1c; }
+    .car.player .window { background: #7dd3fc; }
+    .car.player .wheel  { background: #1f2937; }
+    .car.player .light  { background: #fef9c3; }
+    .car.player .tail   { background: #fca5a5; }
+    .car.player .mirror { background: #ef4444; }
+
+    .car.enemy .body   { background: var(--body-color); }
+    .car.enemy .dark   { background: var(--dark-color); }
+    .car.enemy .bumper { background: var(--bumper-color); }
+    .car.enemy .window { background: #bae6fd; }
+    .car.enemy .wheel  { background: #111827; }
+    .car.enemy .light  { background: #fef9c3; }
+    .car.enemy .tail   { background: #fecaca; }
+    .car.enemy .mirror { background: var(--body-color); filter: brightness(0.85); }
+
+    /* Game Over */
+    #game-over {
+      display: none;
+      position: absolute;
+      inset: 0;
+      z-index: 30;
+      background: rgba(15, 17, 23, 0.88);
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+    }
+
+    #game-over.visible {
+      display: flex;
+    }
+
+    #game-over h2 {
+      font-size: 36px;
+      color: #f87171;
+      text-shadow: 3px 3px 0 #7f1d1d;
+      letter-spacing: 3px;
+    }
+
+    #final-score {
+      font-size: 16px;
+      color: #cbd5e1;
+      text-align: center;
+      line-height: 1.5;
+      white-space: pre-line;
+    }
+
+    #restart-btn {
+      padding: 12px 28px;
+      font-family: inherit;
+      font-size: 16px;
+      font-weight: bold;
+      cursor: pointer;
+      border: 4px solid #475569;
+      background: #22c55e;
+      color: #052e16;
+      text-transform: uppercase;
+      letter-spacing: 2px;
+    }
+
+    #restart-btn:hover {
+      background: #4ade80;
+    }
+  </style>
+</head>
+<body>
+
+  <h1>Dodge Game</h1>
+  <p class="hint">← → — перестроение · клик или стрелка — музыка</p>
+
+  <!-- Вся игра строится из обычных div (без canvas) -->
+  <div id="game-screen">
+    <div id="score-panel">
+      <div>Время: <span id="time-value">0</span> с</div>
+      <div>Очки: <span id="score-value">0</span></div>
+    </div>
+
+    <div id="road">
+      <div class="lane lane-1"></div>
+      <div class="lane lane-2"></div>
+      <div class="lane lane-3"></div>
+      <div class="lane-mark lane-mark-1"></div>
+      <div class="lane-mark lane-mark-2"></div>
+      <div id="player-car" class="car player"></div>
+    </div>
+
+    <div id="game-over">
+      <h2>Game Over</h2>
+      <p id="final-score">Вы продержались 0 секунд</p>
+      <button id="restart-btn" type="button">Restart</button>
+    </div>
+  </div>
+
+  <script>
+    // ========== 1. НАСТРОЙКИ ==========
+    const LANE_COUNT = 3;
+    const ROAD_LEFT = 14;
+    const LANE_WIDTH = 124;
+    const CAR_WIDTH = 52;
+    const CAR_HEIGHT = 56;
+    const PLAYER_BOTTOM = 24;
+    const ENEMY_SPEED_MIN = 2;    // минимальная скорость врага (px за кадр)
+    const ENEMY_SPEED_MAX = 5;    // максимальная скорость врага (px за кадр)
+    const ROAD_MARK_SPEED = 8;    // разметка быстрее машин
+    const SPAWN_INTERVAL = 85;
+    const MARK_CYCLE = 36;
+    const SHOULDER_CYCLE = 24;
+    const MIN_ENEMY_GAP = CAR_HEIGHT * 1.75;   // зазор между машинами в одной полосе
+    const WALL_Y_THRESHOLD = CAR_HEIGHT * 1.3; // «стена» — машины на одной линии по Y
+
+    const ENEMY_COLORS = [
+      { body: "#3b82f6", dark: "#1d4ed8", bumper: "#2563eb" },
+      { body: "#22c55e", dark: "#15803d", bumper: "#16a34a" },
+      { body: "#eab308", dark: "#a16207", bumper: "#ca8a04" },
+      { body: "#a855f7", dark: "#7e22ce", bumper: "#9333ea" },
+      { body: "#f97316", dark: "#c2410c", bumper: "#ea580c" },
+      { body: "#06b6d4", dark: "#0e7490", bumper: "#0891b2" },
+    ];
+
+    // Шаблон машины вид сверху (перед — вверх)
+    const CAR_SHAPE = [
+      ["wheel", "empty", "bumper", "empty", "wheel"],
+      ["dark", "light", "bumper", "light", "dark"],
+      ["dark", "body", "body", "body", "dark"],
+      ["dark", "body", "window", "body", "dark"],
+      ["mirror", "body", "window", "window", "window", "body", "mirror"],
+      ["dark", "body", "window", "window", "window", "body", "dark"],
+      ["dark", "body", "window", "window", "body", "dark"],
+      ["dark", "body", "body", "body", "body", "dark"],
+      ["dark", "body", "body", "body", "dark"],
+      ["dark", "tail", "body", "tail", "dark"],
+      ["wheel", "empty", "body", "empty", "wheel"],
+    ];
+
+    // ========== 2. ЭЛЕМЕНТЫ DOM ==========
+    const roadEl = document.getElementById("road");
+    const laneMarkEls = document.querySelectorAll(".lane-mark");
+    const playerCarEl = document.getElementById("player-car");
+    const timeValueEl = document.getElementById("time-value");
+    const scoreValueEl = document.getElementById("score-value");
+    const gameOverEl = document.getElementById("game-over");
+    const finalScoreEl = document.getElementById("final-score");
+    const restartBtn = document.getElementById("restart-btn");
+    const gameScreenEl = document.getElementById("game-screen");
+
+    // ========== 3. СОСТОЯНИЕ ИГРЫ ==========
+    let playerLane = 1;
+    let enemies = [];
+    let frameCount = 0;
+    let seconds = 0;
+    let score = 0;
+    let isGameOver = false;
+    let lastSecondTime = 0;
+    let roadMarkOffset = 0;
+    let shoulderOffset = 0;
+    let playerLean = 0;       // наклон при перестроении
+    let playerLeanVel = 0;
+
+    // ========== 4. ФУНКЦИИ ==========
+
+    // Собираем машину из пикселей по массиву CAR_SHAPE
+    function buildCar(carElement) {
+      carElement.innerHTML = "";
+
+      CAR_SHAPE.forEach(function (row, rowIndex) {
+        const offsetX = (CAR_WIDTH - row.length * 4) / 2;
+
+        row.forEach(function (type, colIndex) {
+          if (type === "empty") return;
+
+          const pixel = document.createElement("div");
+          pixel.className = "pixel " + type;
+          pixel.style.left = (offsetX + colIndex * 4) + "px";
+          pixel.style.top = (rowIndex * 4) + "px";
+          carElement.appendChild(pixel);
+        });
+      });
+    }
+
+    function getLaneX(lane) {
+      const center = ROAD_LEFT + lane * LANE_WIDTH + LANE_WIDTH / 2;
+      return center - CAR_WIDTH / 2;
+    }
+
+    function placeCar(el, lane, top) {
+      el.style.left = getLaneX(lane) + "px";
+      el.style.top = top + "px";
+    }
+
+    // Лёгкая тряска от кочек (у каждой машины свой сдвиг фазы)
+    function getRoadShake(timeMs, seed) {
+      const t = timeMs * 0.001 + seed;
+      return {
+        x: Math.sin(t * 6.1) * 0.55 + Math.sin(t * 14.3) * 0.28,
+        y: Math.cos(t * 5.4) * 0.75 + Math.sin(t * 11.8) * 0.32,
+      };
+    }
+
+    // Наклон при перестроении
+    function triggerLaneLean(direction) {
+      playerLeanVel += direction * 2.4;
+    }
+
+    // Сдвиг и поворот поверх позиции на полосе
+    function setCarVisual(el, shakeX, shakeY, lean, isEnemy) {
+      const flip = isEnemy ? "scaleY(-1) " : "";
+      el.style.transform =
+        flip +
+        "translate(" + shakeX.toFixed(2) + "px," + shakeY.toFixed(2) + "px) " +
+        "rotate(" + lean.toFixed(2) + "deg)";
+    }
+
+    function updateCarAnimations(timestamp) {
+      playerLean += playerLeanVel;
+      playerLeanVel *= 0.86;
+      playerLean *= 0.9;
+
+      const playerShake = getRoadShake(timestamp, 0);
+      setCarVisual(playerCarEl, playerShake.x, playerShake.y, playerLean, false);
+
+      for (let i = 0; i < enemies.length; i++) {
+        const enemy = enemies[i];
+        const shake = getRoadShake(timestamp, enemy.shakePhase);
+        const speedMix =
+          (enemy.speed - ENEMY_SPEED_MIN) / (ENEMY_SPEED_MAX - ENEMY_SPEED_MIN);
+        const amp = 0.9 + speedMix * 0.35;
+        setCarVisual(
+          enemy.element,
+          shake.x * amp,
+          shake.y * amp,
+          shake.x * 0.35,
+          true
+        );
+      }
+    }
+
+    function getPlayerTop() {
+      return roadEl.clientHeight - PLAYER_BOTTOM - CAR_HEIGHT;
+    }
+
+    // Разметка едет быстрее машин — отдельная скорость
+    function updateRoadMarks() {
+      roadMarkOffset += ROAD_MARK_SPEED;
+      if (roadMarkOffset >= MARK_CYCLE) roadMarkOffset -= MARK_CYCLE;
+
+      shoulderOffset += ROAD_MARK_SPEED * 0.75;
+      if (shoulderOffset >= SHOULDER_CYCLE) shoulderOffset -= SHOULDER_CYCLE;
+
+      laneMarkEls.forEach(function (mark) {
+        mark.style.transform = "translateY(" + roadMarkOffset + "px)";
+      });
+      roadEl.style.setProperty("--shoulder-scroll", shoulderOffset + "px");
+    }
+
+    // Случайная скорость для каждой новой машины
+    function getRandomEnemySpeed() {
+      return ENEMY_SPEED_MIN + Math.random() * (ENEMY_SPEED_MAX - ENEMY_SPEED_MIN);
+    }
+
+    // Полосы, где уже есть машина слишком близко по вертикали
+    function isLaneTooCrowded(lane, spawnY) {
+      for (let i = 0; i < enemies.length; i++) {
+        const e = enemies[i];
+        if (e.lane !== lane) continue;
+        if (Math.abs(e.y - spawnY) < MIN_ENEMY_GAP) return true;
+      }
+      return false;
+    }
+
+    // Третья машина на одной «линии» закрывает все объезды
+    function wouldSealAllLanes(lane, spawnY) {
+      const rowLanes = new Set([lane]);
+      for (let i = 0; i < enemies.length; i++) {
+        const e = enemies[i];
+        if (Math.abs(e.y - spawnY) < WALL_Y_THRESHOLD) {
+          rowLanes.add(e.lane);
+        }
+      }
+      return rowLanes.size >= LANE_COUNT;
+    }
+
+    // Полоса, где сейчас нельзя увернуться от столкновения
+    function getDangerLanes() {
+      const playerTop = getPlayerTop();
+      const minY = playerTop - CAR_HEIGHT + 8;
+      const maxY = playerTop + CAR_HEIGHT - 8;
+      const lanes = new Set();
+
+      for (let i = 0; i < enemies.length; i++) {
+        const e = enemies[i];
+        if (e.y + CAR_HEIGHT > minY && e.y < maxY) {
+          lanes.add(e.lane);
+        }
+      }
+      return lanes;
+    }
+
+    // Безопасная полоса: зазор, без «стены», ваша полоса тоже возможна (~равный шанс)
+    function pickSpawnLane() {
+      const spawnY = -CAR_HEIGHT;
+      const dangerLanes = getDangerLanes();
+      const candidates = [];
+
+      for (let lane = 0; lane < LANE_COUNT; lane++) {
+        if (isLaneTooCrowded(lane, spawnY)) continue;
+        if (wouldSealAllLanes(lane, spawnY)) continue;
+
+        // Сейчас соседи вплотную — не добавлять машину в вашу полосу (некуда уйти)
+        if (
+          lane === playerLane &&
+          dangerLanes.size >= 2 &&
+          !dangerLanes.has(playerLane)
+        ) {
+          continue;
+        }
+
+        candidates.push(lane);
+      }
+
+      if (candidates.length === 0) return -1;
+      return candidates[Math.floor(Math.random() * candidates.length)];
+    }
+
+    function spawnEnemy() {
+      const lane = pickSpawnLane();
+      if (lane < 0) return;
+      const color = ENEMY_COLORS[Math.floor(Math.random() * ENEMY_COLORS.length)];
+      const speed = getRandomEnemySpeed();
+
+      const car = document.createElement("div");
+      car.className = "car enemy";
+      car.style.setProperty("--body-color", color.body);
+      car.style.setProperty("--dark-color", color.dark);
+      car.style.setProperty("--bumper-color", color.bumper);
+
+      buildCar(car);
+      placeCar(car, lane, -CAR_HEIGHT);
+      roadEl.appendChild(car);
+
+      enemies.push({
+        lane: lane,
+        y: -CAR_HEIGHT,
+        speed: speed,
+        shakePhase: Math.random() * 20,
+        element: car,
+      });
+    }
+
+    function checkCollision() {
+      const playerTop = getPlayerTop();
+
+      for (let i = 0; i < enemies.length; i++) {
+        const e = enemies[i];
+        if (e.lane !== playerLane) continue;
+
+        if (e.y + CAR_HEIGHT > playerTop + 8 && e.y < playerTop + CAR_HEIGHT - 8) {
+          endGame();
+          return;
+        }
+      }
+    }
+
+    function endGame() {
+      isGameOver = true;
+      playerLean = 0;
+      playerLeanVel = 0;
+      stopMusic();
+      gameOverEl.classList.add("visible");
+      finalScoreEl.textContent =
+        "Вы продержались " + seconds + " сек.\nОчки: " + score;
+    }
+
+    function restartGame() {
+      enemies.forEach(function (e) { e.element.remove(); });
+      enemies = [];
+      playerLane = 1;
+      frameCount = 0;
+      seconds = 0;
+      score = 0;
+      isGameOver = false;
+      playerLean = 0;
+      playerLeanVel = 0;
+      lastSecondTime = performance.now();
+      roadMarkOffset = 0;
+      shoulderOffset = 0;
+      updateRoadMarks();
+
+      timeValueEl.textContent = "0";
+      scoreValueEl.textContent = "0";
+      gameOverEl.classList.remove("visible");
+      placeCar(playerCarEl, playerLane, getPlayerTop());
+      if (musicWasStarted) {
+        startMusic();
+      }
+    }
+
+    // ========== 5. МУЗЫКА в духе Road Rash (мягкий блюз-рок, Web Audio) ==========
+    let audioCtx = null;
+    let masterGain = null;
+    let musicFilter = null;
+    let musicInterval = null;
+    let musicStep = 0;
+    let musicWasStarted = false;
+
+    const MUSIC_BPM = 108;
+    const STEP_TIME = (60 / MUSIC_BPM) / 4 * 1000;
+
+    const FREQ = {
+      E2: 82.41, G2: 98, A2: 110, E3: 164.81, G3: 196, A3: 220,
+      C4: 261.63, D4: 293.66, E4: 329.63, G4: 392, A4: 440,
+      C5: 523.25, D5: 587.33, E5: 659.25,
+    };
+
+    // Спокойная блюзовая мелодия и бас (как круиз по шоссе)
+    const MELODY_LINE = [
+      "A4", 0, "C5", "D5", "E5", 0, "D5", "C5",
+      "A4", "G4", "E4", 0, "A4", 0, "E4", "G4",
+    ];
+    const BASS_LINE = [
+      "A2", 0, "A2", 0, "E2", 0, "E2", 0,
+      "A2", 0, "G2", 0, "E2", 0, "A2", 0,
+    ];
+    const PAD_LINE = [
+      "A3", 0, 0, 0, "E3", 0, 0, 0,
+      "A3", 0, 0, 0, "E3", 0, "G3", 0,
+    ];
+
+    function initMusic() {
+      if (audioCtx) return;
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      masterGain = audioCtx.createGain();
+      masterGain.gain.value = 0.2;
+      musicFilter = audioCtx.createBiquadFilter();
+      musicFilter.type = "lowpass";
+      musicFilter.frequency.value = 2600;
+      musicFilter.Q.value = 0.6;
+      musicFilter.connect(masterGain);
+      masterGain.connect(audioCtx.destination);
+    }
+
+    // Мягкий «гитарный» тон: два осциллятора + плавное затухание
+    function playSoftNote(freq, time, duration, volume) {
+      const gain = audioCtx.createGain();
+      const osc1 = audioCtx.createOscillator();
+      const osc2 = audioCtx.createOscillator();
+      osc1.type = "triangle";
+      osc2.type = "sine";
+      osc1.frequency.value = freq;
+      osc2.frequency.value = freq * 1.004;
+      gain.gain.setValueAtTime(0.0001, time);
+      gain.gain.linearRampToValueAtTime(volume, time + 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.0001, time + duration);
+      osc1.connect(gain);
+      osc2.connect(gain);
+      gain.connect(musicFilter);
+      osc1.start(time);
+      osc2.start(time);
+      osc1.stop(time + duration + 0.05);
+      osc2.stop(time + duration + 0.05);
+    }
+
+    function playSoftBass(freq, time, duration) {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      const filter = audioCtx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.value = 420;
+      osc.type = "sine";
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.0001, time);
+      gain.gain.linearRampToValueAtTime(0.14, time + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, time + duration);
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(musicFilter);
+      osc.start(time);
+      osc.stop(time + duration + 0.05);
+    }
+
+    function playSoftKick(time) {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(90, time);
+      osc.frequency.exponentialRampToValueAtTime(48, time + 0.12);
+      gain.gain.setValueAtTime(0.12, time);
+      gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.16);
+      osc.connect(gain);
+      gain.connect(musicFilter);
+      osc.start(time);
+      osc.stop(time + 0.16);
+    }
+
+    function tickMusic() {
+      const t = audioCtx.currentTime;
+      const stepLen = 60 / MUSIC_BPM / 4;
+      const mel = MELODY_LINE[musicStep];
+      const bass = BASS_LINE[musicStep];
+      const pad = PAD_LINE[musicStep];
+
+      if (mel && FREQ[mel]) {
+        playSoftNote(FREQ[mel], t, stepLen * 1.1, 0.07);
+      }
+      if (bass && FREQ[bass]) {
+        playSoftBass(FREQ[bass], t, stepLen * 1.15);
+      }
+      if (pad && FREQ[pad]) {
+        playSoftNote(FREQ[pad], t, stepLen * 1.4, 0.035);
+      }
+      if (musicStep % 8 === 0) {
+        playSoftKick(t);
+      }
+
+      musicStep = (musicStep + 1) % 16;
+    }
+
+    function startMusic() {
+      initMusic();
+      if (audioCtx.state === "suspended") {
+        audioCtx.resume();
+      }
+      if (musicInterval) return;
+      musicWasStarted = true;
+      musicInterval = setInterval(tickMusic, STEP_TIME);
+    }
+
+    function stopMusic() {
+      if (musicInterval) {
+        clearInterval(musicInterval);
+        musicInterval = null;
+      }
+    }
+
+    function tryStartMusic() {
+      startMusic();
+      document.removeEventListener("keydown", tryStartMusic);
+      gameScreenEl.removeEventListener("click", tryStartMusic);
+    }
+
+    // ========== 6. ИГРОВОЙ ЦИКЛ ==========
+    function gameLoop(timestamp) {
+      if (!isGameOver) {
+        frameCount++;
+
+        if (timestamp - lastSecondTime >= 1000) {
+          seconds++;
+          score += 10;
+          timeValueEl.textContent = String(seconds);
+          scoreValueEl.textContent = String(score);
+          lastSecondTime = timestamp;
+        }
+
+        if (frameCount % SPAWN_INTERVAL === 0) {
+          spawnEnemy();
+        }
+
+        const roadHeight = roadEl.clientHeight;
+
+        for (let i = enemies.length - 1; i >= 0; i--) {
+          const e = enemies[i];
+          e.y += e.speed;
+          e.element.style.top = e.y + "px";
+
+          if (e.y > roadHeight + 20) {
+            e.element.remove();
+            enemies.splice(i, 1);
+            score += 5;
+            scoreValueEl.textContent = String(score);
+          }
+        }
+
+        checkCollision();
+        updateRoadMarks();
+        updateCarAnimations(timestamp);
+      }
+
+      requestAnimationFrame(gameLoop);
+    }
+
+    // ========== 7. УПРАВЛЕНИЕ ==========
+    document.addEventListener("keydown", function (event) {
+      if (isGameOver) return;
+
+      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        event.preventDefault();
+      }
+
+      const playerTop = getPlayerTop();
+
+      if (event.key === "ArrowLeft" && playerLane > 0) {
+        playerLane--;
+        placeCar(playerCarEl, playerLane, playerTop);
+        triggerLaneLean(-1);
+      }
+
+      if (event.key === "ArrowRight" && playerLane < LANE_COUNT - 1) {
+        playerLane++;
+        placeCar(playerCarEl, playerLane, playerTop);
+        triggerLaneLean(1);
+      }
+    });
+
+    restartBtn.addEventListener("click", restartGame);
+
+    document.addEventListener("keydown", tryStartMusic);
+    gameScreenEl.addEventListener("click", tryStartMusic);
+
+    // Старт при открытии страницы
+    buildCar(playerCarEl);
+
+    window.addEventListener("load", function () {
+      placeCar(playerCarEl, playerLane, getPlayerTop());
+      lastSecondTime = performance.now();
+      requestAnimationFrame(gameLoop);
+      spawnEnemy();
+    });
+  </script>
+</body>
+</html>
